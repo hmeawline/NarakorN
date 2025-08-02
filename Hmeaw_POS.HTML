@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>เจ้าเหมียว POS</title>
+  <!-- โหลด Tailwind CSS จาก CDN เพื่อใช้ในการจัดสไตล์ -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- กำหนดฟอนต์ Inter และสไตล์พื้นฐาน -->
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      /* ลบพื้นหลังรูปแมวออก */
+      background-color: #f3f4f6; /* สีเทาอ่อน */
+    }
+    .mobile-layout {
+      height: 95vh;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center p-4">
+  <div id="app" class="w-full max-w-md bg-white rounded-3xl shadow-lg overflow-hidden flex flex-col mobile-layout">
+    
+    <!-- หน้าจอแสดงผล -->
+    <div id="display-area" class="bg-[#f8f3e8] p-6 flex-grow flex flex-col justify-between">
+      <div>
+        <h1 class="text-xl font-bold mb-2 text-[#5f5e5e] text-center">เจ้าเหมียว POS</h1>
+        <!-- หน้าจอแสดงตัวเลขที่กำลังพิมพ์ -->
+        <div id="current-input-display" class="bg-gray-200 text-right p-3 rounded-lg text-4xl font-bold mb-4 text-[#5f5e5e] h-16 flex items-center justify-end">0</div>
+
+        <!-- หน้าจอแสดงรายการสินค้า -->
+        <div id="items-list" class="h-48 overflow-y-auto bg-white rounded-xl shadow-inner p-3 mb-4">
+          <p id="no-items-message" class="text-gray-400 text-center mt-16">ไม่มีรายการสินค้า</p>
+        </div>
+      </div>
+      
+      <!-- ส่วนแสดงผลรวม / เงินทอน -->
+      <div class="mt-auto">
+        <div id="message" class="text-center text-sm font-semibold text-red-500 mb-2 animate-pulse hidden"></div>
+        <div id="summary-display" class="flex justify-between items-center text-2xl font-bold p-2 bg-[#e8e4db] rounded-xl shadow-md">
+          <span class="text-[#5f5e5e]">ยอดรวม:</span>
+          <span id="total-display" class="text-[#e74c3c]">0.00 บาท</span>
+        </div>
+        
+        <!-- ส่วนสำหรับคำนวณเงินทอน (ซ่อนอยู่) -->
+        <div id="change-pad" class="space-y-2 hidden">
+          <div class="flex justify-between items-center text-xl font-bold p-2 bg-[#e8e4db] rounded-xl shadow-md">
+            <span class="text-[#5f5e5e]">ยอดรวม:</span>
+            <span id="total-on-change-pad" class="text-[#e74c3c]">0.00</span>
+          </div>
+          <div class="flex items-center p-2 bg-white rounded-xl shadow-md">
+            <span class="text-[#5f5e5e] font-bold mr-2">รับเงิน:</span>
+            <input id="paid-amount-input" type="number" class="flex-grow text-2xl font-bold text-right outline-none bg-transparent" placeholder="ใส่จำนวนเงิน" oninput="handlePaidAmountInput(this.value)">
+            <span class="text-xl font-bold text-gray-500 ml-1">บาท</span>
+          </div>
+          <div class="flex justify-between items-center text-2xl font-bold p-2 bg-green-100 rounded-xl shadow-md">
+            <span class="text-[#5f5e5e]">เงินทอน:</span>
+            <span id="change-display" class="text-green-600">0.00 บาท</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- แผงปุ่ม -->
+    <div id="keypad-area" class="bg-[#5f5e5e] p-4 grid grid-cols-4 gap-3 rounded-b-3xl">
+      <!-- ปุ่มตัวเลขและปุ่มฟังก์ชันจะถูกสร้างด้วย JavaScript -->
+    </div>
+  </div>
+
+  <!-- Modal สำหรับแก้ไขรายการสินค้า -->
+  <div id="edit-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden">
+    <div class="bg-white p-6 rounded-2xl shadow-xl w-11/12 max-w-sm">
+      <h2 class="text-2xl font-bold mb-4 text-[#5f5e5e]">แก้ไขรายการ</h2>
+      <p id="edit-item-name" class="text-lg text-gray-700 mb-2"></p>
+      <input type="number" id="edit-price-input" class="w-full p-3 border-2 border-gray-300 rounded-lg text-xl font-semibold text-right" />
+      <div class="mt-6 flex justify-between space-x-4">
+        <button onclick="closeEditModal()" class="flex-1 bg-gray-300 text-gray-800 font-bold py-3 rounded-lg hover:bg-gray-400 transition">ยกเลิก</button>
+        <button onclick="saveEditedPrice()" class="flex-1 bg-green-500 text-white font-bold py-3 rounded-lg hover:bg-green-600 transition">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- สคริปต์ JavaScript -->
+  <script>
+    // Orange cat icon SVG
+    const OrangeCatIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FF5722" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-cat">
+        <path d="M12 5c.5 0 1 .5 1 1V2a1 1 0 0 0-2 0v4c0-.5.5-1 1-1Z"/>
+        <path d="M18 2a2 2 0 0 0-2 2v2c0 .5.5 1 1 1h.5c.5 0 1-.5 1-1v-.5a1.5 1.5 0 0 0-3 0V7a1 1 0 0 0 2 0v-.5c0-.5-.5-1-1-1H16a2 2 0 0 0-2-2z"/>
+        <path d="M6 2a2 2 0 0 1 2 2v2c0 .5-.5 1-1 1H6c-.5 0-1-.5-1-1v-.5a1.5 1.5 0 0 1 3 0V7a1 1 0 0 1-2 0v-.5c0-.5.5-1 1-1H8a2 2 0 0 1 2-2Z"/>
+        <path d="M17 10a1 1 0 0 0 1-1v-2a1 1 0 0 0-2 0v2c0 .5.5 1 1 1Z"/>
+        <path d="M7 10a1 1 0 0 1-1-1v-2a1 1 0 0 1 2 0v2c0 .5-.5 1-1 1Z"/>
+        <path d="M19 12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2a1 1 0 0 1 2 0v1a1 1 0 0 0 2 0v-1a1 1 0 0 1 2 0v1a1 1 0 0 0 2 0v-1a1 1 0 0 1 2 0v1a1 1 0 0 0 2 0v-1a1 1 0 0 1 1-1Z"/>
+        <path d="M12 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/>
+        <path d="M12 22a1 1 0 0 1-1-1v-2c0-.5.5-1 1-1h2a1 1 0 0 1 1 1v2c0 .5-.5 1-1 1h-2Z"/>
+    </svg>`;
+    
+    // Backspace icon SVG
+    const BackspaceIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="inline-block">
+        <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"></path>
+        <line x1="18" y1="9" x2="12" y2="15"></line>
+        <line x1="12" y1="9" x2="18" y2="15"></line>
+    </svg>`;
+    
+    // Multiply icon SVG
+    const MultiplyIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x">
+        <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+    </svg>`;
+
+    // ตัวแปรสำหรับเก็บสถานะ
+    let input = '';
+    let items = [];
+    let total = 0;
+    let paidAmount = '';
+    let change = 0;
+    let editingItemId = null; // ID ของรายการที่กำลังแก้ไข
+    let lastPrice = 0; // เก็บราคาล่าสุดที่เพิ่มเข้า เพื่อใช้ในการคูณ
+
+    // อ้างอิงถึง DOM elements
+    const keypadArea = document.getElementById('keypad-area');
+    const itemsList = document.getElementById('items-list');
+    const noItemsMessage = document.getElementById('no-items-message');
+    const totalDisplay = document.getElementById('total-display');
+    const messageDisplay = document.getElementById('message');
+    const summaryDisplay = document.getElementById('summary-display');
+    const changePad = document.getElementById('change-pad');
+    const totalOnChangePad = document.getElementById('total-on-change-pad');
+    const paidAmountInput = document.getElementById('paid-amount-input');
+    const changeDisplay = document.getElementById('change-display');
+    const editModal = document.getElementById('edit-modal');
+    const editItemName = document.getElementById('edit-item-name');
+    const editPriceInput = document.getElementById('edit-price-input');
+    const currentInputDisplay = document.getElementById('current-input-display');
+    
+    // ฟังก์ชันสำหรับแสดงตัวเลขที่กำลังพิมพ์อยู่บนหน้าจอ
+    function renderInput() {
+      currentInputDisplay.textContent = input === '' ? '0' : input;
+    }
+
+    // ฟังก์ชันสำหรับจัดการการกดปุ่มตัวเลข
+    function handleNumberClick(num) {
+      if (input.length >= 10) return;
+      if (num === '.' && input.includes('.')) return;
+      if (input === '0' && num !== '.') input = ''; // ไม่ให้ขึ้นเลข 0 นำหน้า
+      input += num;
+      renderInput();
+    }
+
+    // ฟังก์ชันสำหรับเคลียร์ตัวเลขที่กำลังพิมพ์
+    function handleClearInput() {
+      input = '';
+      renderInput();
+    }
+
+    // ฟังก์ชันสำหรับเพิ่มรายการสินค้า
+    function handleAddItem() {
+      if (input === '' || input === '.' || parseFloat(input) === 0) {
+        showMessage('กรุณาใส่ราคาให้ถูกต้อง', true);
+        return;
+      }
+      if (items.length >= 10) {
+        showMessage('รายการเต็มแล้ว (สูงสุด 10 รายการ)', true);
+        return;
+      }
+      
+      const newItemPrice = parseFloat(input);
+      const newItem = {
+        id: Date.now(),
+        name: `สินค้า #${items.length + 1} (ราคา: ${newItemPrice.toFixed(2)})`, // แสดงราคาที่พิมพ์ในชื่อสินค้า
+        price: newItemPrice,
+        quantity: 1, // เริ่มต้นด้วยจำนวนชิ้น 1 ชิ้น
+        totalPrice: newItemPrice
+      };
+      items.push(newItem);
+      lastPrice = newItemPrice; // เก็บราคาล่าสุด
+      input = ''; // เคลียร์ input หลังเพิ่มรายการ
+      renderInput();
+      renderItems();
+      renderTotal();
+      showMessage('', false);
+    }
+    
+    // ฟังก์ชันสำหรับคูณจำนวนชิ้น
+    function handleMultiply() {
+      if (items.length === 0 || input === '' || parseFloat(input) === 0) {
+        showMessage('ไม่มีสินค้า หรือจำนวนชิ้นไม่ถูกต้อง', true);
+        return;
+      }
+      
+      const quantity = parseInt(input);
+      if (isNaN(quantity) || quantity <= 0) {
+        showMessage('จำนวนชิ้นไม่ถูกต้อง', true);
+        return;
+      }
+      
+      const lastItem = items[items.length - 1];
+      lastItem.quantity = quantity;
+      lastItem.totalPrice = lastItem.price * quantity;
+      lastItem.name = `สินค้า #${items.length} (ราคา: ${lastItem.price.toFixed(2)} x ${quantity} ชิ้น)`;
+      
+      input = '';
+      renderInput();
+      renderItems();
+      renderTotal();
+      showMessage('', false);
+    }
+
+    // ฟังก์ชันสำหรับลบรายการล่าสุด
+    function handleDeleteLastItem() {
+      if (items.length > 0) {
+        items.pop();
+        renderItems();
+        renderTotal();
+      }
+    }
+
+    // ฟังก์ชันสำหรับเปิด modal แก้ไข
+    function openEditModal(itemId) {
+      const itemToEdit = items.find(item => item.id === itemId);
+      if (itemToEdit) {
+        editingItemId = itemId;
+        editItemName.textContent = itemToEdit.name;
+        editPriceInput.value = itemToEdit.price;
+        editModal.classList.remove('hidden');
+      }
+    }
+
+    // ฟังก์ชันสำหรับปิด modal แก้ไข
+    function closeEditModal() {
+      editModal.classList.add('hidden');
+      editingItemId = null;
+    }
+    
+    // ฟังก์ชันสำหรับบันทึกการแก้ไข
+    function saveEditedPrice() {
+      const newPrice = parseFloat(editPriceInput.value);
+      if (isNaN(newPrice) || newPrice <= 0) {
+        showMessage('ราคาไม่ถูกต้อง', true);
+        return;
+      }
+      const itemIndex = items.findIndex(item => item.id === editingItemId);
+      if (itemIndex > -1) {
+        items[itemIndex].price = newPrice;
+        items[itemIndex].totalPrice = newPrice * items[itemIndex].quantity;
+        items[itemIndex].name = `สินค้า #${itemIndex + 1} (ราคา: ${newPrice.toFixed(2)} x ${items[itemIndex].quantity} ชิ้น)`;
+        renderItems();
+        renderTotal();
+        closeEditModal();
+      }
+    }
+
+    // ฟังก์ชันสำหรับเคลียร์รายการทั้งหมด
+    function handleClearAll() {
+      items = [];
+      total = 0;
+      input = '';
+      paidAmount = '';
+      change = 0;
+      renderAll();
+      showMessage('เคลียร์ข้อมูลเรียบร้อย', false);
+      // ซ่อนหน้าคำนวณเงินทอน
+      summaryDisplay.classList.remove('hidden');
+      changePad.classList.add('hidden');
+      renderKeypad(false);
+    }
+    
+    // ฟังก์ชันสำหรับบันทึกข้อมูลลง Google Sheet (จำลอง)
+    async function handleSaveToSheet() {
+      if (items.length === 0) {
+        showMessage('ไม่มีรายการสินค้าให้บันทึก', true);
+        return;
+      }
+
+      showMessage('กำลังบันทึกข้อมูล...', false);
+      
+      const currentDate = new Date();
+      const formattedDate = currentDate.toLocaleDateString('th-TH');
+      const formattedTime = currentDate.toLocaleTimeString('th-TH', { hour12: false });
+      const transactionId = `TXN-${Date.now()}`;
+
+      const dataToSave = {
+        timestamp: `${formattedDate} ${formattedTime}`,
+        transactionId: transactionId,
+        items: items.map(item => ({ name: item.name, price: item.price, quantity: item.quantity, totalPrice: item.totalPrice })),
+        total: total,
+      };
+
+      // --- ส่วนนี้คือการเชื่อมต่อกับ Google Apps Script ---
+      // เปลี่ยน URL นี้เป็น URL ของ Google Apps Script ของคุณ
+      // Google Apps Script จะรับข้อมูลเป็น JSON และบันทึกใน Google Sheet
+      const GOOGLE_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwbwXb56iZqEJOOkWIcr-BgkW4N8U2VVfHkhBY8DeU37jnbG2rK_zdQEhkhLC7vNQELDg/exec';
+
+      try {
+        // ยกเลิก comment โค้ดด้านล่างเพื่อใช้งานจริง
+        /*
+        const response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(dataToSave),
+        });
+        const result = await response.json();
+        */
+
+        // ตอนนี้แค่จำลองการบันทึก
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const result = { status: 'success' };
+
+        if (result.status === 'success') {
+          showMessage('บันทึกข้อมูลเรียบร้อย!', false);
+          setTimeout(() => {
+            handleClearAll();
+            showMessage('', false);
+          }, 2000);
+        } else {
+          throw new Error('บันทึกข้อมูลไม่สำเร็จ');
+        }
+      } catch (error) {
+        console.error('Error saving to Google Sheet:', error);
+        showMessage('เกิดข้อผิดพลาดในการบันทึกข้อมูล', true);
+        setTimeout(() => showMessage('', false), 3000);
+      }
+    }
+    
+    // ฟังก์ชันสำหรับคำนวณเงินทอน
+    function handleCalculateChange() {
+      const newPaidAmount = parseFloat(paidAmountInput.value);
+      if (isNaN(newPaidAmount) || newPaidAmount <= 0) {
+        showMessage('กรุณาใส่จำนวนเงินที่รับมา', true);
+        return;
+      }
+      if (newPaidAmount < total) {
+        showMessage('เงินที่รับมาไม่พอ', true);
+        return;
+      }
+      change = newPaidAmount - total;
+      changeDisplay.textContent = change.toFixed(2) + ' บาท';
+      showMessage('', false);
+    }
+    
+    // ฟังก์ชันสำหรับจัดการปุ่มจ่ายเงิน (เปิดหน้าคำนวณเงินทอน)
+    function showPaymentPad() {
+      if (items.length === 0) {
+        showMessage('ไม่มีรายการสินค้า', true);
+        return;
+      }
+      summaryDisplay.classList.add('hidden');
+      changePad.classList.remove('hidden');
+      totalOnChangePad.textContent = total.toFixed(2);
+      paidAmountInput.value = '';
+      changeDisplay.textContent = '0.00 บาท';
+      renderKeypad(true); // เปลี่ยน keypad เป็นโหมดจ่ายเงิน
+    }
+    
+    // ฟังก์ชันสำหรับจัดการ input เงินที่รับมา
+    function handlePaidAmountInput(value) {
+      paidAmount = value;
+      // ล้างเงินทอนเมื่อมีการแก้ไขเงินที่รับมา
+      change = 0;
+      changeDisplay.textContent = '0.00 บาท';
+    }
+
+    // ฟังก์ชันแสดงข้อความ
+    function showMessage(msg, isError) {
+      messageDisplay.textContent = msg;
+      if (msg) {
+        messageDisplay.classList.remove('hidden');
+        if (isError) {
+          messageDisplay.classList.add('text-red-500');
+          messageDisplay.classList.remove('text-green-500');
+        } else {
+          messageDisplay.classList.remove('text-red-500');
+          messageDisplay.classList.add('text-green-500');
+        }
+      } else {
+        messageDisplay.classList.add('hidden');
+      }
+    }
+
+    // ฟังก์ชันสำหรับแสดงผลบนหน้าจอ
+    function renderItems() {
+      if (items.length === 0) {
+        noItemsMessage.classList.remove('hidden');
+      } else {
+        noItemsMessage.classList.add('hidden');
+      }
+      itemsList.innerHTML = items.map((item, index) => `
+        <div class="flex justify-between items-center py-1 border-b last:border-b-0">
+          <span class="text-[#5f5e5e] font-medium">${item.name}</span>
+          <div class="flex items-center space-x-2">
+            <span class="text-[#5f5e5e]">${item.totalPrice.toFixed(2)} บาท</span>
+            <button onclick="openEditModal(${item.id})" class="text-blue-500 hover:text-blue-700 text-sm font-semibold">แก้ไข</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ฟังก์ชันสำหรับแสดงผลรวม
+    function renderTotal() {
+      total = items.reduce((sum, item) => sum + item.totalPrice, 0);
+      totalDisplay.textContent = total.toFixed(2) + ' บาท';
+    }
+
+    // ฟังก์ชันสำหรับแสดงผลทั้งหมด
+    function renderAll() {
+      renderItems();
+      renderTotal();
+      renderInput(); // เพิ่มการเรียกใช้ renderInput
+      // Reset หน้าจอ
+      input = '';
+      paidAmountInput.value = '';
+      changeDisplay.textContent = '0.00 บาท';
+      // ซ่อน modal ถ้ามี
+      editModal.classList.add('hidden');
+    }
+
+    // ฟังก์ชันสร้าง keypad
+    function renderKeypad(isChangePad) {
+      keypadArea.innerHTML = '';
+      if (isChangePad) {
+        // Keypad สำหรับคำนวณเงินทอน
+        // ปุ่มเพิ่มจำนวนเงินที่คุณต้องการ
+        const quickAddButtons = [1, 5, 10, 20, 50, 100, 500, 1000];
+        quickAddButtons.forEach(amount => {
+          keypadArea.innerHTML += `
+            <button onclick="paidAmountInput.value = parseInt(paidAmountInput.value || 0) + ${amount}; handlePaidAmountInput(paidAmountInput.value)" class="bg-[#e8e4db] text-[#5f5e5e] font-bold text-lg rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+              +${amount}
+            </button>
+          `;
+        });
+        
+        keypadArea.innerHTML += `
+          <button onclick="handleCalculateChange()" class="col-span-2 bg-green-500 text-white font-bold text-lg rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+            คำนวณเงินทอน
+          </button>
+          <button onclick="summaryDisplay.classList.remove('hidden'); changePad.classList.add('hidden'); renderKeypad(false)" class="col-span-2 bg-gray-400 text-white font-bold text-lg rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+            ย้อนกลับ
+          </button>
+        `;
+      } else {
+        // Keypad หลัก
+        const numPad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0'];
+        numPad.forEach(num => {
+          keypadArea.innerHTML += `
+            <button onclick="handleNumberClick('${num}')" class="bg-[#e8e4db] text-[#5f5e5e] font-bold text-2xl rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+              ${num}
+            </button>
+          `;
+        });
+        keypadArea.innerHTML += `
+          <button onclick="handleClearInput()" class="bg-[#e8e4db] text-[#5f5e5e] font-bold text-lg rounded-2xl p-4 flex items-center justify-center shadow-md transition-transform transform active:scale-95">
+            C
+          </button>
+          <button onclick="handleMultiply()" class="bg-[#e8e4db] text-[#e74c3c] font-bold text-2xl rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+            ${MultiplyIcon}
+          </button>
+          <button onclick="handleAddItem()" class="bg-[#e8e4db] text-[#e74c3c] font-bold text-2xl rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+            ${OrangeCatIcon}
+          </button>
+          <button onclick="handleDeleteLastItem()" class="bg-[#e74c3c] text-white font-bold text-lg rounded-2xl p-4 flex items-center justify-center shadow-md transition-transform transform active:scale-95">
+            ${BackspaceIcon}
+          </button>
+          <button onclick="showPaymentPad()" class="col-span-2 bg-green-500 text-white font-bold text-2xl rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+            จ่ายเงิน
+          </button>
+          <button onclick="handleSaveToSheet()" class="col-span-2 bg-blue-500 text-white font-bold text-2xl rounded-2xl p-4 shadow-md transition-transform transform active:scale-95">
+            บันทึก
+          </button>
+        `;
+      }
+    }
+
+    // เริ่มต้นแอปพลิเคชัน
+    document.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      renderKeypad(false);
+    });
+
+  </script>
+</body>
+</html>
